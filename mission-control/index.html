@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Laetoli · Mission Control</title>
+<style>
+  :root{
+    --bg:#0b1220; --panel:#121b2e; --line:#1f2c44; --ink:#eaf0f8; --mute:#8b99b4;
+    --green:#1EB53A; --gold:#FCD116; --blue:#00A3DD; --red:#e0556b; --teal:#0E7C7B;
+    --ok:#1EB53A; --warn:#FCD116; --bad:#e0556b; --idle:#5b6b86;
+    --serif:"Iowan Old Style",Georgia,"Times New Roman",serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:1120px;margin:0 auto;padding:40px 24px 64px}
+  .flag{height:4px;display:flex;border-radius:2px;overflow:hidden;margin-bottom:28px}
+  .flag i{flex:1}.flag i:nth-child(1){background:var(--green)}.flag i:nth-child(2){background:var(--gold)}
+  .flag i:nth-child(3){background:#0b1220}.flag i:nth-child(4){background:var(--blue)}
+  h1{font-family:var(--serif);font-weight:600;font-size:30px;margin:0 0 4px;letter-spacing:-.01em}
+  .sub{color:var(--mute);font-size:14px;margin-bottom:6px}
+  .meta{color:var(--idle);font-size:12px;margin-bottom:28px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:18px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px 18px 16px;position:relative}
+  .card h2{font-family:var(--serif);font-size:19px;margin:0 0 2px}
+  .role{color:var(--mute);font-size:12.5px;margin-bottom:14px}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+  .row:first-of-type{border-top:none}
+  .row .k{color:var(--mute)}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line)}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--idle)}
+  .dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+  .commit{color:var(--ink);font-size:12.5px;max-width:185px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:right}
+  a{color:var(--blue);text-decoration:none}a:hover{text-decoration:underline}
+  .links{display:flex;gap:14px;margin-top:13px;font-size:12.5px}
+  .legend{color:var(--idle);font-size:12px;margin-top:26px;display:flex;gap:18px;flex-wrap:wrap}
+  .core{margin-top:26px;background:linear-gradient(0,transparent,transparent);background:var(--panel);border:1px solid var(--teal);border-radius:14px;padding:16px 18px}
+  .core b{color:var(--gold)}
+  .spin{color:var(--idle)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="flag"><i></i><i></i><i></i><i></i></div>
+  <h1>Laetoli · Mission Control</h1>
+  <div class="sub">Live status · CI · latest deploy · shared-spine version — across the portfolio.</div>
+  <div class="meta" id="stamp">Loading from GitHub…</div>
+
+  <div class="core" id="coreCard">
+    <div class="row" style="border:none;padding:0">
+      <div><b>@laetoli/core</b> — shared platform spine <span id="coreSha" class="spin">…</span></div>
+      <span class="pill"><span class="dot" id="coreDot"></span> <span id="coreState">checking</span></span>
+    </div>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="legend">
+    <span><span class="dot ok"></span> healthy / latest</span>
+    <span><span class="dot warn"></span> behind / attention</span>
+    <span><span class="dot bad"></span> failing</span>
+    <span><span class="dot"></span> unknown</span>
+  </div>
+</div>
+
+<script>
+const OWNER = 'nooher';
+const CORE_REPO = 'laetoli-core';
+const APPS = [
+  { key:'thos',     name:'THOS',     role:'Tanzania Health Operating System', repo:'thos',     branch:'main',   url:'https://thos.vercel.app' },
+  { key:'tiseza',   name:'TISEZA',   role:'SEZ Digital Twin (NIOS M5)',       repo:'tiseza',   branch:'main',   url:'https://tiseza.vercel.app' },
+  { key:'tanroads', name:'TANROADS', role:'Road Reserve Asset Platform',      repo:'tanroads', branch:'master', url:'https://tanroads-laetoli.vercel.app' },
+  { key:'irmp',     name:'IRMP',     role:'Intelligent Rights Mgmt Platform', repo:'irmp',     branch:'main',   url:'https://laetoli.co.tz' },
+  { key:'kasuku',   name:'Kasuku',   role:'African creator + reader platform',repo:'kasuku',   branch:'master', url:'https://kasuku-laetoli.vercel.app' },
+];
+const gh = (p) => fetch('https://api.github.com/repos/'+OWNER+'/'+p, {headers:{'Accept':'application/vnd.github+json'}}).then(r=>r.ok?r.json():Promise.reject(r.status));
+const esc = (s)=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const short = (s)=>s? s.slice(0,7) : '—';
+
+let coreSha = null;
+
+async function loadCore(){
+  try{
+    const commits = await gh(CORE_REPO+'/commits?per_page=1');
+    coreSha = commits[0].sha;
+    document.getElementById('coreSha').textContent = '· latest '+short(coreSha)+' · '+new Date(commits[0].commit.author.date).toLocaleDateString();
+    document.getElementById('coreSha').className='';
+    document.getElementById('coreDot').className='dot ok';
+    document.getElementById('coreState').textContent='live';
+  }catch(e){ document.getElementById('coreState').textContent='unreachable'; document.getElementById('coreDot').className='dot bad'; }
+}
+
+async function adoptedCoreSha(app){
+  // Find the @laetoli/core commit each app resolved, from its package-lock.json.
+  try{
+    const raw = await fetch('https://raw.githubusercontent.com/'+OWNER+'/'+app.repo+'/'+app.branch+'/package-lock.json').then(r=>r.ok?r.text():Promise.reject());
+    const m = raw.match(/laetoli-core\.git#([0-9a-f]{40})/) || raw.match(/@laetoli\/core[\s\S]{0,400}?#([0-9a-f]{40})/);
+    return m ? m[1] : null;
+  }catch(e){ return null; }
+}
+
+async function loadApp(app){
+  const card = document.getElementById('card-'+app.key);
+  // CI
+  try{
+    const runs = await gh(app.repo+'/actions/runs?per_page=1');
+    const r = runs.workflow_runs && runs.workflow_runs[0];
+    const ci = card.querySelector('.ci');
+    if(r){
+      const ok = r.conclusion==='success', bad = r.conclusion==='failure';
+      ci.querySelector('.dot').className='dot '+(ok?'ok':bad?'bad':'warn');
+      ci.querySelector('span:last-child').textContent = r.conclusion || r.status;
+    } else { ci.querySelector('span:last-child').textContent='no runs'; }
+  }catch(e){ card.querySelector('.ci span:last-child').textContent='—'; }
+  // latest commit
+  try{
+    const commits = await gh(app.repo+'/commits?sha='+app.branch+'&per_page=1');
+    const c = commits[0];
+    card.querySelector('.commit').textContent = (c.commit.message||'').split('\n')[0];
+    card.querySelector('.commit').title = c.commit.message;
+  }catch(e){ card.querySelector('.commit').textContent='—'; }
+  // core adoption
+  try{
+    const sha = await adoptedCoreSha(app);
+    const el = card.querySelector('.core-state');
+    if(!sha){ el.querySelector('span:last-child').textContent='not detected'; el.querySelector('.dot').className='dot'; }
+    else if(coreSha && sha===coreSha){ el.querySelector('span:last-child').textContent='on latest spine'; el.querySelector('.dot').className='dot ok'; }
+    else { el.querySelector('span:last-child').textContent='behind ('+short(sha)+')'; el.querySelector('.dot').className='dot warn'; }
+  }catch(e){}
+  // live ping (best-effort; opaque)
+  try{
+    await fetch(app.url, {mode:'no-cors'});
+    card.querySelector('.live .dot').className='dot ok';
+    card.querySelector('.live span:last-child').textContent='reachable';
+  }catch(e){ card.querySelector('.live span:last-child').textContent='check'; }
+}
+
+function render(){
+  const grid = document.getElementById('grid');
+  grid.innerHTML = APPS.map(a=>`
+    <div class="card" id="card-${a.key}">
+      <h2>${a.name}</h2><div class="role">${esc(a.role)}</div>
+      <div class="row live"><span class="k">Live</span><span class="pill"><span class="dot"></span><span>pinging…</span></span></div>
+      <div class="row ci"><span class="k">CI</span><span class="pill"><span class="dot"></span><span>…</span></span></div>
+      <div class="row"><span class="k">Latest</span><span class="commit spin">…</span></div>
+      <div class="row core-state"><span class="k">Spine</span><span class="pill"><span class="dot"></span><span>…</span></span></div>
+      <div class="links"><a href="${a.url}" target="_blank" rel="noopener">Open ↗</a><a href="https://github.com/${OWNER}/${a.repo}" target="_blank" rel="noopener">Repo ↗</a></div>
+    </div>`).join('');
+  document.getElementById('stamp').textContent = 'Refreshed '+new Date().toLocaleString()+' · source: GitHub API (public, no secrets)';
+}
+
+(async ()=>{ render(); await loadCore(); APPS.forEach(loadApp); })();
+</script>
+</body>
+</html>
